@@ -1,0 +1,39 @@
+qkno mfwc bhwb sauf
+
+
+
+5nwgaE4pVv5hVpwzJ08WXB1Gi6WbcIAXHAzbo3GLJUxpLxQtyRYexx7p7FrKrTWY
+
+
+
+
+
+
+
+
+
+backend\venv\Scripts\python.exe
+
+import sys
+sys.path.insert(0, "backend")
+
+from app import db
+
+-----delete----
+
+with db.get_conn() as con:
+    con.execute(
+        "DELETE FROM users WHERE email = ?",
+        ("kabouswissal@gmail.com",)
+    )
+
+
+-----verify-----
+with db.get_conn() as con:
+    user = db.fetchone(
+        con,
+        "SELECT id, email FROM users WHERE email = ?",
+        ("kabouswissal@gmail.com",)
+    )
+
+print(user)
