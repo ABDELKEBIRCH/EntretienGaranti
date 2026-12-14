@@ -32,10 +32,15 @@ CREATE TABLE IF NOT EXISTS users (
 CREATE TABLE IF NOT EXISTS profils (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL UNIQUE,
+    infos_personnelles TEXT NOT NULL DEFAULT '{}',
+    resume TEXT DEFAULT '',
     competences TEXT NOT NULL DEFAULT '[]',
+    competences_comportementales TEXT NOT NULL DEFAULT '[]',
     experiences TEXT NOT NULL DEFAULT '[]',
     formation TEXT NOT NULL DEFAULT '[]',
+    certifications TEXT NOT NULL DEFAULT '[]',
     langues TEXT NOT NULL DEFAULT '[]',
+    projets TEXT NOT NULL DEFAULT '[]',
     pref_poste TEXT DEFAULT '',
     pref_ville TEXT DEFAULT '',
     pref_contrat TEXT DEFAULT '',
@@ -55,7 +60,9 @@ CREATE TABLE IF NOT EXISTS offres (
     url TEXT DEFAULT '',
     fingerprint TEXT NOT NULL UNIQUE,
     competences_requises TEXT NOT NULL DEFAULT '[]',
-    last_seen_at TEXT NOT NULL DEFAULT ''
+    last_seen_at TEXT NOT NULL DEFAULT '',
+    email_entreprise TEXT DEFAULT '',
+    type_contrat TEXT DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS candidatures (
@@ -72,11 +79,34 @@ CREATE TABLE IF NOT EXISTS candidatures (
     entretien_lieu TEXT DEFAULT '',
     entretien_notes TEXT DEFAULT '',
     entretien_email_envoye INTEGER NOT NULL DEFAULT 0,
+    email_envoi_statut TEXT DEFAULT '',
+    email_envoi_erreur TEXT DEFAULT '',
+    email_envoi_date TEXT DEFAULT '',
+    dernier_retour_email TEXT DEFAULT '',
     date_creation TEXT NOT NULL,
     date_maj TEXT NOT NULL,
     UNIQUE (user_id, offre_id),
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
     FOREIGN KEY (offre_id) REFERENCES offres(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS email_reponses (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    message_id TEXT NOT NULL UNIQUE,
+    candidature_id INTEGER,
+    user_id INTEGER,
+    expediteur TEXT DEFAULT '',
+    destinataire TEXT DEFAULT '',
+    sujet TEXT DEFAULT '',
+    corps_extrait TEXT DEFAULT '',
+    classification TEXT NOT NULL DEFAULT 'en_attente',
+    raison TEXT DEFAULT '',
+    statut_avant TEXT DEFAULT '',
+    statut_apres TEXT DEFAULT '',
+    date_reception TEXT DEFAULT '',
+    traite_le TEXT NOT NULL,
+    FOREIGN KEY (candidature_id) REFERENCES candidatures(id) ON DELETE CASCADE,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS journal (
@@ -90,6 +120,7 @@ CREATE TABLE IF NOT EXISTS journal (
 
 CREATE INDEX IF NOT EXISTS idx_offres_source ON offres(source);
 CREATE INDEX IF NOT EXISTS idx_cand_user ON candidatures(user_id);
+CREATE INDEX IF NOT EXISTS idx_email_rep_cand ON email_reponses(candidature_id);
 CREATE INDEX IF NOT EXISTS idx_journal_user ON journal(user_id);
 """
 
@@ -136,15 +167,33 @@ def init_db(path: Path | None = None) -> None:
 
 def _migrate_columns(con, postgres: bool = False) -> None:
     migrations = {
+        "users": {
+        "email_verified": "INTEGER NOT NULL DEFAULT 0",
+        "verification_token": "TEXT DEFAULT NULL",
+        "verification_expires_at": "TEXT DEFAULT NULL",
+        },
+        "profils": {
+            "infos_personnelles": "TEXT NOT NULL DEFAULT '{}'",
+            "resume": "TEXT DEFAULT ''",
+            "competences_comportementales": "TEXT NOT NULL DEFAULT '[]'",
+            "certifications": "TEXT NOT NULL DEFAULT '[]'",
+            "projets": "TEXT NOT NULL DEFAULT '[]'",
+        },
         "offres": {
             "competences_requises": "TEXT NOT NULL DEFAULT '[]'",
             "last_seen_at": "TEXT NOT NULL DEFAULT ''",
+            "email_entreprise": "TEXT DEFAULT ''",
+            "type_contrat": "TEXT DEFAULT ''",
         },
         "candidatures": {
             "entretien_date": "TEXT DEFAULT ''",
             "entretien_lieu": "TEXT DEFAULT ''",
             "entretien_notes": "TEXT DEFAULT ''",
             "entretien_email_envoye": "INTEGER NOT NULL DEFAULT 0",
+            "email_envoi_statut": "TEXT DEFAULT ''",
+            "email_envoi_erreur": "TEXT DEFAULT ''",
+            "email_envoi_date": "TEXT DEFAULT ''",
+            "dernier_retour_email": "TEXT DEFAULT ''",
         },
     }
     for table, columns in migrations.items():

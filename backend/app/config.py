@@ -30,6 +30,19 @@ SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "")
 SMTP_FROM = os.getenv("SMTP_FROM", SMTP_USER).strip()
 SMTP_STARTTLS = os.getenv("SMTP_STARTTLS", "true").lower() == "true"
 INTERVIEW_NOTIFICATION_EMAIL = os.getenv("INTERVIEW_NOTIFICATION_EMAIL", "").strip()
+COMPANY_SIMULATION_EMAIL = os.getenv("COMPANY_SIMULATION_EMAIL", "").strip()
+IMAP_HOST = os.getenv("IMAP_HOST", "").strip()
+IMAP_PORT = int(os.getenv("IMAP_PORT", "993"))
+IMAP_USER = os.getenv("IMAP_USER", "").strip()
+IMAP_PASSWORD = os.getenv("IMAP_PASSWORD", "")
+IMAP_USE_SSL = os.getenv("IMAP_USE_SSL", "true").lower() == "true"
+IMAP_FOLDER = os.getenv("IMAP_FOLDER", "INBOX").strip() or "INBOX"
+MAIL_AGENT_INTERVAL_SECONDS = int(os.getenv("MAIL_AGENT_INTERVAL_SECONDS", "120"))
+LINKEDIN_API_URL = os.getenv("LINKEDIN_API_URL", "").strip()
+LINKEDIN_API_KEY = os.getenv("LINKEDIN_API_KEY", "").strip()
+LINKEDIN_API_HOST = os.getenv("LINKEDIN_API_HOST", "").strip()
+ADZUNA_APP_ID = os.getenv("ADZUNA_APP_ID", "").strip()
+ADZUNA_APP_KEY = os.getenv("ADZUNA_APP_KEY", "").strip()
 FRONTEND_DIR = ROOT / "frontend"
 
 STATUTS = ("a_envoyer", "envoyee", "reponse", "entretien", "refus")
@@ -59,7 +72,7 @@ FORMULES = {
         "max_matchs": 40,
         "max_lettres": 15,
         "max_envois": 15,
-        "sources": ["demo", "rss", "remotive"],
+        "sources": ["demo", "rss", "remotive", "linkedin"],
         "cv_adapte": False,
         "prep_entretien": False,
         "resume": "Collecte 2 sources, lettres personnalisées, suivi des statuts.",
@@ -70,7 +83,7 @@ FORMULES = {
         "max_matchs": 999,
         "max_lettres": 999,
         "max_envois": 999,
-        "sources": ["demo", "rss", "remotive"],
+        "sources": ["demo", "rss", "remotive", "linkedin"],
         "cv_adapte": True,
         "prep_entretien": True,
         "resume": "CV adapté à l’offre et préparation orale pour chaque entretien.",
