@@ -49,16 +49,18 @@ def _upsert(offre: dict) -> bool:
         if existing:
             con.execute(
                 """UPDATE offres SET titre = ?, entreprise = ?, ville = ?, description = ?,
-                   date_pub = ?, url = ?, competences_requises = ?, last_seen_at = ? WHERE fingerprint = ?""",
+                   date_pub = ?, url = ?, competences_requises = ?, last_seen_at = ?,
+                   email_entreprise = ?, type_contrat = ? WHERE fingerprint = ?""",
                 (offre.get("titre") or "Offre", offre.get("entreprise") or "", offre.get("ville") or "",
                  offre.get("description") or "", offre.get("date_pub") or "", offre.get("url") or "",
-                 json.dumps(skills, ensure_ascii=False), db.now_iso(), fp),
+                 json.dumps(skills, ensure_ascii=False), db.now_iso(),
+                 offre.get("email_entreprise") or "", offre.get("type_contrat") or "", fp),
             )
             return False
         con.execute(
             """
-            INSERT INTO offres (source, titre, entreprise, ville, description, date_pub, url, fingerprint, competences_requises, last_seen_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO offres (source, titre, entreprise, ville, description, date_pub, url, fingerprint, competences_requises, last_seen_at, email_entreprise, type_contrat)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 offre["source"],
@@ -71,6 +73,8 @@ def _upsert(offre: dict) -> bool:
                 fp,
                 json.dumps(skills, ensure_ascii=False),
                 db.now_iso(),
+                offre.get("email_entreprise") or "",
+                offre.get("type_contrat") or "",
             ),
         )
     return True
@@ -167,15 +171,20 @@ def charger_remotive(timeout: float = 8.0, limit: int = 100) -> int:
             added += 1
     return added
 
+#The main collecting function: It receives a list of requested sources and calls the corresponding functions.
 
 def collecter(sources: list[str], user_id: int | None = None) -> dict:
-    added = {"demo": 0, "rss": 0, "remotive": 0}
+    added = {"demo": 0, "rss": 0, "remotive": 0, "linkedin": 0}
     if "demo" in sources:
         added["demo"] = charger_demo()
     if "rss" in sources:
         added["rss"] = charger_rss()
     if "remotive" in sources:
         added["remotive"] = charger_remotive()
+    if "linkedin" in sources:
+        from . import linkedin
+        res = linkedin.rechercher_offres_linkedin({}, limit=15)
+        added["linkedin"] = int(res.get("ajoutees") or 0)
     journal.log(user_id, "collecte_offres", added)
     with db.get_conn() as con:
         total = db.fetchone(con, "SELECT COUNT(*) AS n FROM offres")["n"]
@@ -187,9 +196,20 @@ def lister(sources: list[str] | None = None) -> list[dict]:
     recent_after = datetime.fromtimestamp(cutoff, timezone.utc).isoformat()
     with db.get_conn() as con:
         if sources:
-            placeholders = ",".join("?" * len(sources))
-            return db.fetchall(con, f"SELECT * FROM offres WHERE source IN ({placeholders}) AND (source NOT IN ('rss', 'remotive') OR last_seen_at >= ?) ORDER BY id DESC", (*sources, recent_after))
-        return db.fetchall(con, "SELECT * FROM offres WHERE source NOT IN ('rss', 'remotive') OR last_seen_at >= ? ORDER BY id DESC", (recent_after,))
+            expanded = list(sources)
+            if "linkedin" in expanded and "arbeitnow" not in expanded:
+                expanded.append("arbeitnow")
+            placeholders = ",".join("?" * len(expanded))
+            return db.fetchall(
+                con,
+                f"SELECT * FROM offres WHERE source IN ({placeholders}) AND (source NOT IN ('rss', 'remotive', 'arbeitnow') OR last_seen_at >= ?) ORDER BY id DESC",
+                (*expanded, recent_after),
+            )
+        return db.fetchall(
+            con,
+            "SELECT * FROM offres WHERE source NOT IN ('rss', 'remotive', 'arbeitnow') OR last_seen_at >= ? ORDER BY id DESC",
+            (recent_after,),
+        )
 
 
 def _strip_html(markup: str) -> str:

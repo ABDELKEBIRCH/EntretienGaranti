@@ -285,3 +285,264 @@ def creer_guide_pdf(profil: dict, offre: dict, guide: str, matching_data: dict |
 
     doc.build(story, onFirstPage=draw_page, onLaterPages=draw_page)
     return out.getvalue()
+
+
+def preparer_donnees_cv(profil: dict, offre: dict | None = None, email: str = "") -> dict:
+    """Structure les sections du CV à partir du profil sans jamais inventer de faits."""
+    infos_raw = profil.get("infos_personnelles")
+    infos = infos_raw if isinstance(infos_raw, dict) else {}
+
+    nom = _clean_text(infos.get("nom") or profil.get("nom") or "Candidat(e)")
+    mail = _clean_text(infos.get("email") or email)
+    telephone = _clean_text(infos.get("telephone") or "")
+    ville = _clean_text(infos.get("ville") or profil.get("pref_ville") or "")
+    linkedin = _clean_text(infos.get("linkedin") or "")
+    github = _clean_text(infos.get("github") or "")
+
+    skills = _list(profil.get("competences"))
+    soft_skills = _list(profil.get("competences_comportementales"))
+    soft_keys = {s.casefold() for s in soft_skills}
+    tech_skills = [s for s in skills if s.casefold() not in soft_keys]
+
+    if offre:
+        match_res = matching.scorer(profil, offre)
+        common_keys = {s.casefold() for s in match_res.get("competences_communes", [])}
+        prioritaires = [s for s in tech_skills if s.casefold() in common_keys]
+        autres_tech = [s for s in tech_skills if s.casefold() not in common_keys]
+        tech_ordered = prioritaires + autres_tech
+    else:
+        prioritaires = []
+        tech_ordered = tech_skills
+
+    titre_cible = _clean_text(
+        (offre or {}).get("titre") or profil.get("pref_poste") or "Profil Professionnel"
+    )
+    resume = _clean_text(profil.get("resume") or "").strip()
+    if not resume and (profil.get("experiences") or profil.get("formation")):
+        bits = []
+        if profil.get("pref_poste"):
+            bits.append(f"Candidat(e) orienté(e) {profil.get('pref_poste')}")
+        if tech_ordered:
+            bits.append(f"compétences clés : {', '.join(tech_ordered[:5])}")
+        resume = ". ".join(bits) + ("." if bits else "")
+
+    return {
+        "nom": nom,
+        "titre_cible": titre_cible,
+        "offre_entreprise": _clean_text((offre or {}).get("entreprise") or ""),
+        "contacts": [x for x in (mail, telephone, ville, linkedin, github) if x],
+        "resume": resume,
+        "competences_prioritaires": prioritaires,
+        "competences_techniques": tech_ordered,
+        "competences_comportementales": soft_skills,
+        "experiences": _list(profil.get("experiences")),
+        "formations": _list(profil.get("formation")),
+        "projets": _list(profil.get("projets")),
+        "certifications": _list(profil.get("certifications")),
+        "langues": _list(profil.get("langues")),
+    }
+
+
+def creer_cv_pdf(profil: dict, offre: dict | None = None, email: str = "") -> bytes:
+    """Génère un CV PDF moderne et structuré à partir du profil (adapté à l'offre si fournie)."""
+    data = preparer_donnees_cv(profil, offre, email=email)
+    out = io.BytesIO()
+    doc = SimpleDocTemplate(
+        out,
+        pagesize=A4,
+        rightMargin=16 * mm,
+        leftMargin=16 * mm,
+        topMargin=14 * mm,
+        bottomMargin=16 * mm,
+        title=f"CV — {data['nom']}",
+        author="Entretien garanti",
+    )
+    base = getSampleStyleSheet()
+    regular_font, bold_font = _register_pdf_fonts()
+    esc = lambda value: html.escape(_clean_text(value), quote=False)
+
+    name_style = ParagraphStyle(
+        "CvName", parent=base["Title"], fontName=bold_font,
+        fontSize=20, leading=24, textColor=colors.white, alignment=TA_LEFT, spaceAfter=2,
+    )
+    role_style = ParagraphStyle(
+        "CvRole", parent=base["Normal"], fontName=regular_font,
+        fontSize=11, leading=14, textColor=colors.HexColor("#d8ece2"), spaceAfter=4,
+    )
+    contact_style = ParagraphStyle(
+        "CvContact", parent=base["Normal"], fontName=regular_font,
+        fontSize=8.8, leading=12, textColor=colors.HexColor("#eef6f1"),
+    )
+    section_style = ParagraphStyle(
+        "CvSection", parent=base["Heading2"], fontName=bold_font,
+        fontSize=11.5, leading=15, textColor=colors.HexColor("#163e30"),
+        spaceBefore=4.5 * mm, spaceAfter=1.8 * mm,
+    )
+    body_style = ParagraphStyle(
+        "CvBody", parent=base["BodyText"], fontName=regular_font,
+        fontSize=9.4, leading=13.5, textColor=colors.HexColor("#26302b"), spaceAfter=1.5 * mm,
+    )
+    bullet_style = ParagraphStyle(
+        "CvBullet", parent=body_style, leftIndent=10, firstLineIndent=-8, spaceAfter=1.2 * mm,
+    )
+    footer_note_style = ParagraphStyle(
+        "CvFooter", parent=body_style, fontSize=8, textColor=colors.HexColor("#66726b"),
+    )
+
+    subtitle = data["titre_cible"]
+    if data["offre_entreprise"]:
+        subtitle += f" · Ciblé pour {data['offre_entreprise']}"
+
+    header_rows = [
+        [Paragraph(esc(data["nom"]), name_style)],
+        [Paragraph(esc(subtitle), role_style)],
+        [Paragraph(esc(" · ".join(data["contacts"]) or "Profil Entretien garanti"), contact_style)],
+    ]
+    header_table = Table(header_rows, colWidths=[178 * mm])
+    header_table.setStyle(
+        TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#163e30")),
+                ("LEFTPADDING", (0, 0), (-1, -1), 14),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 14),
+                ("TOPPADDING", (0, 0), (0, 0), 12),
+                ("BOTTOMPADDING", (0, -1), (-1, -1), 12),
+            ]
+        )
+    )
+
+    story = [header_table, Spacer(1, 3 * mm)]
+
+    def add_section_heading(title: str) -> None:
+        story.append(Paragraph(esc(title.upper()), section_style))
+        story.append(HRFlowable(width="100%", thickness=0.8, color=colors.HexColor("#cfe0d6"), spaceAfter=2 * mm))
+
+    if data["resume"]:
+        add_section_heading("Profil professionnel")
+        story.append(Paragraph(esc(data["resume"]), body_style))
+
+    if data["competences_techniques"] or data["competences_comportementales"]:
+        add_section_heading("Compétences")
+        if data["competences_prioritaires"]:
+            story.append(
+                Paragraph(
+                    f"<b>En lien direct avec l'offre :</b> {esc(', '.join(data['competences_prioritaires']))}",
+                    body_style,
+                )
+            )
+        remaining_tech = [s for s in data["competences_techniques"] if s not in data["competences_prioritaires"]]
+        if remaining_tech:
+            label = "Autres compétences techniques" if data["competences_prioritaires"] else "Compétences techniques"
+            story.append(Paragraph(f"<b>{label} :</b> {esc(', '.join(remaining_tech))}", body_style))
+        if data["competences_comportementales"]:
+            story.append(
+                Paragraph(
+                    f"<b>Compétences comportementales :</b> {esc(', '.join(data['competences_comportementales']))}",
+                    body_style,
+                )
+            )
+
+    for title, key in (
+        ("Expériences professionnelles", "experiences"),
+        ("Formations & diplômes", "formations"),
+        ("Projets réalisés", "projets"),
+        ("Certifications", "certifications"),
+    ):
+        items = data[key]
+        if items:
+            add_section_heading(title)
+            for item in items:
+                story.append(Paragraph(f"• {esc(item)}", bullet_style))
+
+    if data["langues"]:
+        add_section_heading("Langues")
+        story.append(Paragraph(esc(" · ".join(data["langues"])), body_style))
+
+    story.extend(
+        [
+            Spacer(1, 4 * mm),
+            HRFlowable(width="100%", thickness=0.5, color=colors.HexColor("#dfe5e1"), spaceAfter=2 * mm),
+            Paragraph(
+                "CV généré à partir des informations vérifiées de votre profil Entretien garanti — aucune expérience ni compétence inventée.",
+                footer_note_style,
+            ),
+        ]
+    )
+
+    def draw_page(canvas, document):
+        canvas.saveState()
+        canvas.setFont(regular_font, 8)
+        canvas.setFillColor(colors.HexColor("#66726b"))
+        canvas.drawString(16 * mm, 9 * mm, f"{data['nom']} · CV")
+        canvas.drawRightString(A4[0] - 16 * mm, 9 * mm, f"Page {document.page}")
+        canvas.restoreState()
+
+    doc.build(story, onFirstPage=draw_page, onLaterPages=draw_page)
+    return out.getvalue()
+
+
+def creer_cv_preview_html(profil: dict, offre: dict | None = None, email: str = "") -> str:
+    """Retourne un aperçu HTML fidèle du template CV avant téléchargement PDF."""
+    data = preparer_donnees_cv(profil, offre, email=email)
+    esc = lambda value: html.escape(_clean_text(value), quote=True)
+    subtitle = data["titre_cible"] + (f" · Ciblé pour {data['offre_entreprise']}" if data["offre_entreprise"] else "")
+
+    def render_list(title: str, items: list[str]) -> str:
+        if not items:
+            return ""
+        lis = "".join(f"<li>{esc(x)}</li>" for x in items)
+        return f"<section><h2>{esc(title)}</h2><ul>{lis}</ul></section>"
+
+    prio = set(data["competences_prioritaires"])
+    tech_chips = "".join(
+        f"<span class='chip {'chip-match' if s in prio else ''}'>{esc(s)}</span>"
+        for s in data["competences_techniques"]
+    )
+    soft_chips = "".join(
+        f"<span class='chip chip-soft'>{esc(s)}</span>"
+        for s in data["competences_comportementales"]
+    )
+
+    return f"""<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<style>
+  body {{ margin: 0; padding: 20px; background: #f2f4f2; font-family: 'Segoe UI', Arial, sans-serif; color: #222d28; }}
+  .cv-sheet {{ max-width: 780px; margin: 0 auto; background: #fff; border-radius: 10px; overflow: hidden; box-shadow: 0 8px 24px rgba(18, 40, 30, 0.1); }}
+  .cv-head {{ background: #163e30; color: #fff; padding: 24px 28px; }}
+  .cv-head h1 {{ margin: 0 0 4px; font-size: 24px; }}
+  .cv-role {{ color: #d8ece2; font-size: 14px; margin-bottom: 8px; }}
+  .cv-contacts {{ color: #eef6f1; font-size: 12.5px; opacity: 0.92; }}
+  .cv-body {{ padding: 20px 28px 26px; }}
+  section {{ margin-bottom: 16px; }}
+  h2 {{ font-size: 12.5px; letter-spacing: 0.08em; text-transform: uppercase; color: #163e30; border-bottom: 1px solid #cfe0d6; padding-bottom: 4px; margin: 0 0 8px; }}
+  p, li {{ font-size: 13.5px; line-height: 1.5; }}
+  ul {{ margin: 0; padding-left: 18px; }}
+  .chips {{ display: flex; flex-wrap: wrap; gap: 6px; }}
+  .chip {{ display: inline-block; padding: 4px 10px; border-radius: 999px; background: #eef2ef; font-size: 12.5px; }}
+  .chip-match {{ background: #d6efe2; color: #134a34; font-weight: 600; }}
+  .chip-soft {{ background: #f3ede2; color: #5b4621; }}
+  .cv-foot {{ font-size: 11.5px; color: #66726b; border-top: 1px solid #e5eae7; padding-top: 10px; margin-top: 16px; }}
+</style>
+</head>
+<body>
+  <article class="cv-sheet">
+    <header class="cv-head">
+      <h1>{esc(data['nom'])}</h1>
+      <div class="cv-role">{esc(subtitle)}</div>
+      <div class="cv-contacts">{esc(' · '.join(data['contacts']) or 'Profil Entretien garanti')}</div>
+    </header>
+    <div class="cv-body">
+      {f"<section><h2>Profil professionnel</h2><p>{esc(data['resume'])}</p></section>" if data['resume'] else ""}
+      {f"<section><h2>Compétences</h2><div class='chips'>{tech_chips}{soft_chips}</div></section>" if (tech_chips or soft_chips) else ""}
+      {render_list("Expériences professionnelles", data["experiences"])}
+      {render_list("Formations & diplômes", data["formations"])}
+      {render_list("Projets réalisés", data["projets"])}
+      {render_list("Certifications", data["certifications"])}
+      {f"<section><h2>Langues</h2><p>{esc(' · '.join(data['langues']))}</p></section>" if data['langues'] else ""}
+      <div class="cv-foot">CV structuré à partir de votre profil — aucune expérience ni compétence ajoutée.</div>
+    </div>
+  </article>
+</body>
+</html>"""

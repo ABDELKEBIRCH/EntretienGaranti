@@ -430,3 +430,174 @@ def prep_entretien(profil: dict, offre: dict) -> str:
         f"8. Avez-vous des questions ? (équipe, stack réelle, critères des 90 premiers jours)\n\n"
         f"Rappel : ne jamais inventer un projet ou un diplôme pendant l'oral."
     )
+
+
+def _chat_json(messages: list[dict], temperature: float = 0.1) -> dict | None:
+    raw = _chat(messages) if temperature == 0.3 else None
+    if raw is None:
+        if not OPENAI_API_KEY:
+            return None
+        try:
+            with httpx.Client(timeout=45.0) as client:
+                r = client.post(
+                    f"{OPENAI_BASE_URL}/chat/completions",
+                    headers={"Authorization": f"Bearer {OPENAI_API_KEY}"},
+                    json={"model": OPENAI_MODEL, "temperature": temperature, "messages": messages},
+                )
+                r.raise_for_status()
+                raw = r.json()["choices"][0]["message"]["content"].strip()
+        except Exception as exc:
+            print("Erreur API LLM JSON :", type(exc).__name__, str(exc))
+            return None
+    if not raw:
+        return None
+    cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.strip(), flags=re.I)
+    try:
+        parsed = json.loads(cleaned)
+        return parsed if isinstance(parsed, dict) else None
+    except json.JSONDecodeError:
+        match = re.search(r"\{.*\}", cleaned, re.S)
+        if not match:
+            return None
+        try:
+            parsed = json.loads(match.group(0))
+            return parsed if isinstance(parsed, dict) else None
+        except json.JSONDecodeError:
+            return None
+
+
+def extraire_cv_json(texte: str) -> dict | None:
+    """Analyse structurée d'un CV via LLM au format JSON, sans invention."""
+    if not (texte or "").strip():
+        return None
+    system_prompt = (
+        "Tu es un extracteur strict de CV. Réponds UNIQUEMENT avec un objet JSON valide, "
+        "sans markdown ni commentaire. N'invente aucune information absente du texte.\n"
+        "Clés attendues :\n"
+        "- infos_personnelles: {nom, email, telephone, ville, linkedin, github} (chaînes)\n"
+        "- resume: chaîne courte résumant le profil\n"
+        "- competences_techniques: liste de chaînes\n"
+        "- competences_comportementales: liste de chaînes (soft skills)\n"
+        "- experiences: liste de chaînes (poste, entreprise, période, missions)\n"
+        "- formations: liste de chaînes (diplôme, établissement, année)\n"
+        "- certifications: liste de chaînes\n"
+        "- langues: liste de chaînes (ex: Français, Anglais)\n"
+        "- projets: liste de chaînes"
+    )
+    data = _chat_json(
+        [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": f"Texte du CV à structurer :\n\n{texte[:12000]}"},
+        ],
+        temperature=0.0,
+    )
+    if not data:
+        return None
+
+    def _str_list(val) -> list[str]:
+        if not isinstance(val, list):
+            return []
+        return [str(x).strip() for x in val if str(x).strip()][:30]
+
+    raw_info = data.get("infos_personnelles")
+    info = raw_info if isinstance(raw_info, dict) else {}
+    infos_personnelles = {
+        k: str(info.get(k) or "").strip()
+        for k in ("nom", "email", "telephone", "ville", "linkedin", "github")
+    }
+    return {
+        "infos_personnelles": infos_personnelles,
+        "resume": str(data.get("resume") or "").strip()[:1000],
+        "competences_techniques": _str_list(data.get("competences_techniques")),
+        "competences_comportementales": _str_list(data.get("competences_comportementales")),
+        "experiences": _str_list(data.get("experiences")),
+        "formations": _str_list(data.get("formations")),
+        "certifications": _str_list(data.get("certifications")),
+        "langues": _str_list(data.get("langues")),
+        "projets": _str_list(data.get("projets")),
+    }
+
+
+def _classifier_reponse_heuristique(sujet: str, corps: str) -> dict:
+    texte = f"{sujet}\n{corps}".lower()
+    motifs_refus = (
+        r"\bne pouvons pas retenir\b",
+        r"\bpas retenu(?:e|s)?\b",
+        r"\bn'a pas été retenue\b",
+        r"\brefus(?:ons|ée)?\b",
+        r"\brejet(?:ée|ons)?\b",
+        r"\bdéfavorable\b",
+        r"\bautre candidat\b",
+        r"\bnot selected\b",
+        r"\bunfortunately\b",
+        r"\bregret to inform\b",
+        r"\bdeclined\b",
+    )
+    motifs_acceptation = (
+        r"\binvit(?:ons|ation)\b.*\bentretien\b",
+        r"\bentretien\b.*\b(?:date|heure|visio|rencontre|planifi|confirm)\b",
+        r"\bconvocation\b",
+        r"\bconvoqu(?:er|é|ée)\b",
+        r"\bproposer un entretien\b",
+        r"\bretenu(?:e)? pour un entretien\b",
+        r"\bsouhaitons vous rencontrer\b",
+        r"\binterview invitation\b",
+        r"\bschedule an interview\b",
+        r"\bcandidature acceptée\b",
+        r"\baccepted\b",
+    )
+    motifs_attente = (
+        r"\bbien reçu\b",
+        r"\ben cours d['’]étude\b",
+        r"\bcomplément d['’]information\b",
+        r"\bprécisions\b",
+        r"\ben attente\b",
+        r"\bunder review\b",
+        r"\badditional information\b",
+    )
+
+    if any(re.search(m, texte) for m in motifs_refus):
+        return {"classification": "refus", "raison": "Refus explicite détecté dans le message.", "entretien_date": "", "entretien_lieu": ""}
+    if any(re.search(m, texte) for m in motifs_acceptation):
+        date_match = re.search(r"(\d{4}-\d{2}-\d{2}(?:[T\s]\d{2}:\d{2})?|\d{2}/\d{2}/\d{4}(?:\s+(?:à|a)?\s*\d{1,2}[:h]\d{2})?)", texte)
+        lieu_match = re.search(r"(https?://\S+)", corps, re.I) or re.search(
+            r"(visio(?:conférence)?|google meet|teams|zoom|bureaux?\s+[^\n,.]+)", corps, re.I
+        )
+        return {
+            "classification": "acceptation",
+            "raison": "Invitation à un entretien ou acceptation détectée.",
+            "entretien_date": date_match.group(1) if date_match else "",
+            "entretien_lieu": lieu_match.group(1).strip() if lieu_match else "",
+        }
+    if any(re.search(m, texte) for m in motifs_attente):
+        return {"classification": "en_attente", "raison": "Réponse neutre ou demande d'informations complémentaires.", "entretien_date": "", "entretien_lieu": ""}
+    return {"classification": "en_attente", "raison": "Décision non explicite dans l'e-mail (statut conservé).", "entretien_date": "", "entretien_lieu": ""}
+
+
+def classifier_reponse_email(sujet: str, corps: str, poste: str = "", entreprise: str = "") -> dict:
+    """Classe une réponse e-mail reçue en acceptation, refus ou en_attente."""
+    system_prompt = (
+        "Tu analyses des réponses e-mail d'entreprises à des candidatures.\n"
+        "Réponds UNIQUEMENT en JSON valide avec les clés :\n"
+        "- classification : 'acceptation' (acceptation ou invitation à un entretien), "
+        "'refus' (rejet explicite), ou 'en_attente' (neutre, accusé de réception, demande d'infos ou ambigu)\n"
+        "- raison : courte justification en français\n"
+        "- entretien_date : date/heure si mentionnée, sinon ''\n"
+        "- entretien_lieu : lieu ou lien visio si mentionné, sinon ''"
+    )
+    payload = {"poste": poste, "entreprise": entreprise, "sujet": sujet[:300], "corps": corps[:4000]}
+    data = _chat_json(
+        [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
+        ],
+        temperature=0.0,
+    )
+    if data and data.get("classification") in {"acceptation", "refus", "en_attente"}:
+        return {
+            "classification": data["classification"],
+            "raison": str(data.get("raison") or "").strip()[:300],
+            "entretien_date": str(data.get("entretien_date") or "").strip()[:60],
+            "entretien_lieu": str(data.get("entretien_lieu") or "").strip()[:200],
+        }
+    return _classifier_reponse_heuristique(sujet, corps)

@@ -2,9 +2,9 @@ import React, { useEffect, useState } from "react";
 import {
   ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpRight, Bell, BriefcaseBusiness,
   Building2, CalendarDays, Check, CheckCircle2, ChevronDown, CircleHelp, Clock3,
-  FileCheck2, FileText, Filter, LayoutDashboard, LogOut, MapPin,
-  Menu, MessageSquareText, Plus, Search, Settings2, ShieldCheck, Sparkles,
-  Target, TrendingUp, UserRound, X,
+  Eye, FileCheck2, FileText, Filter, LayoutDashboard, LogOut, Mail, MapPin,
+  Menu, MessageSquareText, Plus, RefreshCw, Search, Send, Settings2, ShieldCheck,
+  Sparkles, Target, TrendingUp, UserRound, X,
 } from "lucide-react";
 
 const TOKEN_KEY = "eg_token";
@@ -43,6 +43,44 @@ async function download(path, fallback) {
   link.download = filename;
   link.click();
   window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+}
+
+async function fetchHtml(path) {
+  const token = localStorage.getItem(TOKEN_KEY);
+  const response = await fetch(path, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new Error(data.detail || "Impossible de charger l'aperçu.");
+  }
+  return response.text();
+}
+
+function CvPreviewModal({ html, title, onDownload, onClose }) {
+  if (!html) return null;
+  return (
+    <div className="cv-modal-backdrop" role="dialog" aria-modal="true">
+      <div className="cv-modal">
+        <div className="cv-modal-head">
+          <div>
+            <strong>{title || "Aperçu du CV (Template PDF)"}</strong>
+            <small>Vérifiez la mise en page avant le téléchargement PDF.</small>
+          </div>
+          <div className="cv-modal-actions">
+            {onDownload && (
+              <Button variant="primary" onClick={onDownload}>
+                <ArrowDownToLine size={15} />
+                Télécharger PDF
+              </Button>
+            )}
+            <button type="button" className="icon-button" onClick={onClose} aria-label="Fermer l'aperçu">
+              <X size={18} />
+            </button>
+          </div>
+        </div>
+        <iframe className="cv-preview-frame" title="Prévisualisation CV" srcDoc={html} />
+      </div>
+    </div>
+  );
 }
 
 function useRoute() {
@@ -96,30 +134,244 @@ function AuthPage({ mode, onAuth, onNotice }) {
   const signup = mode === "inscription";
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const verifie = new URLSearchParams(location.search).get("verifie");
+  const [message, setMessage] = useState("");
+  const [email, setEmail] = useState("");
+
   async function submit(event) {
     event.preventDefault();
     setBusy(true);
     setError("");
+    setMessage("");
+
     const form = new FormData(event.currentTarget);
     const body = Object.fromEntries(form.entries());
+
     if (signup) body.consentement_09_08 = form.has("consentement_09_08");
+
+    if (signup && body.password !== body.password_confirm) {
+      setError("Les deux mots de passe ne correspondent pas.");
+      setBusy(false);
+      return;
+    }
+
     try {
-      const result = await api(signup ? "/api/auth/register" : "/api/auth/login", { method: "POST", body });
-      onAuth(result);
-      onNotice(signup ? "Votre espace est prêt." : "Content de vous revoir.");
-      location.hash = "#/dashboard";
-    } catch (err) { setError(err.message); }
-    finally { setBusy(false); }
+      const result = await api(
+        signup ? "/api/auth/register" : "/api/auth/login",
+        { method: "POST", body }
+      );
+
+      if (signup) {
+        setError("");
+        setMessage(
+          "Inscription réussie. Consultez votre boîte e-mail pour vérifier votre adresse."
+        );
+        location.hash = "#/connexion";
+      } else {
+        onAuth(result);
+        onNotice("Content de vous revoir.");
+        history.replaceState(null, "", location.pathname);
+        location.hash = "#/dashboard";
+      }
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
   }
-  return <div className="auth-layout"><a className="wordmark auth-wordmark" href="#/"><span className="brand-mark"><BriefcaseBusiness size={19} /></span><span>Entretien<span className="brand-light"> garanti</span></span></a>
-    <section className="auth-panel"><div className="auth-art"><div className="auth-art-copy"><Badge tone="light"><Sparkles size={13} /> Votre prochain chapitre</Badge><h1>Une recherche d’emploi qui avance avec vous.</h1><p>Des offres pertinentes, un suivi simple et une préparation claire à chaque étape.</p><div className="auth-proof"><span><Check size={14} /> Profil valorisé</span><span><Check size={14} /> Parcours suivi</span></div></div><div className="auth-orbit orbit-one"/><div className="auth-orbit orbit-two"/><div className="auth-art-card"><span className="mini-icon"><Target size={16} /></span><div><strong>Une candidature à la fois</strong><small>Du profil à l’entretien</small></div><ArrowUpRight size={17} /></div></div>
-      <div className="auth-form-wrap"><div className="auth-form-head"><span className="eyebrow">{signup ? "Commencer gratuitement" : "Votre espace personnel"}</span><h2>{signup ? "Créer votre compte" : "Bon retour parmi nous"}</h2><p>{signup ? "Configurez votre espace candidat en quelques instants." : "Connectez-vous pour reprendre votre recherche."}</p></div>
-        <form className="form-stack" onSubmit={submit}>{signup && <Field label="Nom complet"><input name="nom" placeholder="Votre nom" required minLength="2" /></Field>}<Field label="Adresse e-mail"><input name="email" type="email" placeholder="vous@exemple.com" required /></Field><Field label="Mot de passe"><input name="password" type="password" placeholder="8 caractères minimum" minLength="8" required /></Field>
-          {signup && <><Field label="Formule"><select name="formule" defaultValue="decouverte"><option value="decouverte">Découverte · gratuit</option><option value="candidat">Candidat</option><option value="garanti">Entretien garanti</option></select></Field><label className="check-row"><input name="consentement_09_08" type="checkbox" required /><span>J’accepte le traitement de mes données pour utiliser le service. Je peux supprimer mon compte depuis mon profil.</span></label></>}
-          {error && <div className="notice notice-error">{error}</div>}<Button type="submit" variant="primary" className="button-wide" disabled={busy}>{busy ? "Un instant…" : signup ? "Créer mon espace" : "Se connecter"}<ArrowRight size={16} /></Button></form>
-        <p className="auth-switch">{signup ? "Vous avez déjà un compte ?" : "Vous découvrez le service ?"} <a href={signup ? "#/connexion" : "#/inscription"}>{signup ? "Se connecter" : "Créer un compte"}</a></p><div className="auth-secure"><ShieldCheck size={15} /> Vos informations restent confidentielles</div>
-      </div>
-    </section><footer className="auth-footer">© 2026 Entretien garanti <span>·</span> Conçu pour accompagner votre recherche</footer></div>;
+
+  return (
+    <div className="auth-layout">
+      <a className="wordmark auth-wordmark" href="#/">
+        <span className="brand-mark">
+          <BriefcaseBusiness size={19} />
+        </span>
+        <span>
+          Entretien<span className="brand-light"> garanti</span>
+        </span>
+      </a>
+
+      <section className="auth-panel">
+        <div className="auth-art">
+          <div className="auth-art-copy">
+            <Badge tone="light">
+              <Sparkles size={13} /> Votre prochain chapitre
+            </Badge>
+            <h1>Une recherche d’emploi qui avance avec vous.</h1>
+            <p>
+              Des offres pertinentes, un suivi simple et une préparation claire
+              à chaque étape.
+            </p>
+            <div className="auth-proof">
+              <span><Check size={14} /> Profil valorisé</span>
+              <span><Check size={14} /> Parcours suivi</span>
+            </div>
+          </div>
+
+          <div className="auth-orbit orbit-one" />
+          <div className="auth-orbit orbit-two" />
+
+          <div className="auth-art-card">
+            <span className="mini-icon"><Target size={16} /></span>
+            <div>
+              <strong>Une candidature à la fois</strong>
+              <small>Du profil à l’entretien</small>
+            </div>
+            <ArrowUpRight size={17} />
+          </div>
+        </div>
+
+        <div className="auth-form-wrap">
+          <div className="auth-form-head">
+            <span className="eyebrow">
+              {signup ? "Commencer gratuitement" : "Votre espace personnel"}
+            </span>
+            <h2>{signup ? "Créer votre compte" : "Bon retour parmi nous"}</h2>
+            <p>
+              {signup
+                ? "Configurez votre espace candidat en quelques instants."
+                : "Connectez-vous pour reprendre votre recherche."}
+            </p>
+          </div>
+
+          <form className="form-stack" onSubmit={submit}>
+            {signup && (
+              <Field label="Nom complet">
+                <input name="nom" placeholder="Votre nom" required minLength="2" />
+              </Field>
+            )}
+
+            <Field label="Adresse e-mail">
+              <input
+                name="email"
+                type="email"
+                placeholder="vous@exemple.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+              />
+            </Field>
+
+            <Field label="Mot de passe">
+              <input
+                name="password"
+                type="password"
+                placeholder="8 caractères minimum"
+                minLength="8"
+                required
+              />
+            </Field>
+
+            {signup && (
+              <Field label="Confirmer le mot de passe">
+                <input
+                  name="password_confirm"
+                  type="password"
+                  placeholder="Retapez le mot de passe"
+                  minLength="8"
+                  required
+                />
+              </Field>
+            )}
+
+            {signup && (
+              <>
+                <Field label="Formule">
+                  <select name="formule" defaultValue="decouverte">
+                    <option value="decouverte">Découverte · gratuit</option>
+                    <option value="candidat">Candidat</option>
+                    <option value="garanti">Entretien garanti</option>
+                  </select>
+                </Field>
+
+                <label className="check-row">
+                  <input
+                    name="consentement_09_08"
+                    type="checkbox"
+                    required
+                  />
+                  <span>
+                    J’accepte le traitement de mes données pour utiliser le
+                    service. Je peux supprimer mon compte depuis mon profil.
+                  </span>
+                </label>
+              </>
+            )}
+
+            {!signup && verifie === "1" && <div className="notice notice-info"><CheckCircle2 size={17} />Votre adresse e-mail est vérifiée. Vous pouvez maintenant vous connecter.</div>}
+            {!signup && verifie === "0" && <div className="notice notice-error"><X size={17} />Lien invalide, expiré ou déjà utilisé. Si votre compte n’est pas encore vérifié, demandez un nouveau lien.</div>}
+            {error && <div className="notice notice-error">{error}</div>}
+
+            {message && (
+              <div className="notice notice-success">{message}</div>
+            )}
+
+            <Button
+              type="submit"
+              variant="primary"
+              className="button-wide"
+              disabled={busy}
+            >
+              {busy
+                ? "Un instant…"
+                : signup
+                  ? "Créer mon espace"
+                  : "Se connecter"}
+              <ArrowRight size={16} />
+            </Button>
+          </form>
+
+          {!signup && (
+            <button
+              type="button"
+              className="auth-resend"
+              onClick={async () => {
+                if (!email.trim()) {
+                  setError("Saisissez votre adresse e-mail.");
+                  return;
+                }
+
+                try {
+                  const result = await api(
+                    "/api/auth/renvoyer-verification",
+                    {
+                      method: "POST",
+                      body: { email },
+                    }
+                  );
+
+                  setError("");
+                  setMessage(result.message);
+                } catch (err) {
+                  setError(err.message);
+                }
+              }}
+            >
+              Renvoyer le lien de vérification
+            </button>
+          )}
+
+          <p className="auth-switch">
+            {signup
+              ? "Vous avez déjà un compte ?"
+              : "Vous découvrez le service?"}{" "}
+            <a href={signup ? "#/connexion" : "#/inscription"}>
+              {signup ? "Se connecter" : "Créer un compte"}
+            </a>
+          </p>
+
+          <div className="auth-secure">
+            <ShieldCheck size={15} /> Vos informations restent confidentielles
+          </div>
+        </div>
+      </section>
+
+      <footer className="auth-footer">
+        © 2026 Entretien garanti <span>·</span> Conçu pour accompagner votre
+        recherche
+      </footer>
+    </div>
+  );
 }
 
 function Field({ label, hint, children, className = "" }) {
@@ -143,7 +395,13 @@ function Shell({ route, user, onLogout, notice, onDismiss, children }) {
       {navigation.map((group) => <div className="nav-group" key={group.heading}><div className="nav-heading">{group.heading}</div>{group.items.map(([path, label, Icon]) => <a key={path} className={`nav-link ${activePath === path ? "nav-active" : ""}`} href={`#${path}`} onClick={() => setMobileOpen(false)}><Icon size={18} strokeWidth={1.8} /><span>{label}</span>{path === "/candidatures" && <span className="nav-indicator" />}</a>)}</div>)}
       <div className="sidebar-spacer"/><div className="sidebar-help"><span className="help-icon"><CircleHelp size={17} /></span><strong>Besoin d’un coup de main ?</strong><p>Votre profil complet améliore la pertinence des offres.</p><a href="#/profil">Compléter mon profil <ArrowRight size={13} /></a></div><button className="account-button" onClick={onLogout}><span className="avatar">{initials}</span><span className="account-copy"><strong>{user?.nom || "Mon compte"}</strong><small>{user?.email || "Candidat"}</small></span><LogOut size={16} /></button>
     </aside>
-    <div className="main-column"><header className="topbar"><button className="icon-button mobile-menu" aria-label="Ouvrir le menu" onClick={() => setMobileOpen(true)}><Menu size={20} /></button><div className="breadcrumbs"><span>Mon espace</span><span className="crumb-slash">/</span><strong>{route.startsWith("/candidature/") ? "Détail de candidature" : (navigation.flatMap((g) => g.items).find(([path]) => path === route)?.[1] || "Accueil")}</strong></div><div className="topbar-actions"><span className="topbar-status"><i /> Espace candidat</span><a className="icon-button" href="#/journal" title="Activité récente" aria-label="Activité récente"><Bell size={18} /></a><span className="topbar-avatar">{initials}</span></div></header>
+    <div className="main-column"><header className="topbar"><button className="icon-button mobile-menu" aria-label="Ouvrir le menu" onClick={() => setMobileOpen(true)}><Menu size={20} /></button><div className="breadcrumbs"><span>Mon espace</span><span className="crumb-slash">/</span><strong>{route.startsWith("/candidature/") ? "Détail de candidature" : (navigation.flatMap((g) => g.items).find(([path]) => path === route)?.[1] || "Accueil")}</strong></div><div className="topbar-actions"><span className="topbar-status"><i /> Espace candidat</span><a className="icon-button" href="#/journal" title="Activité récente" aria-label="Activité récente"><Bell size={18} /></a><a
+    className="topbar-avatar"
+    href="#/profil"
+    title="Mon profil"
+    aria-label="Accéder à mon profil">
+  {initials}
+</a></div></header>
       {notice && <div className="toast"><CheckCircle2 size={17} />{notice}<button aria-label="Fermer" onClick={onDismiss}><X size={15} /></button></div>}
       <main className="content-area">{children}</main><footer className="app-footer"><span>Entretien garanti</span><span>Un accompagnement clair, à chaque étape.</span><a href="#/journal">Confidentialité & activité</a></footer>
     </div>
@@ -183,6 +441,7 @@ function OffersPage({ onNotice }) {
   const { data, error, loading } = useData("/api/offres/recommandees", refresh);
   const [busyId, setBusyId] = useState(null);
   const [importBusy, setImportBusy] = useState(false);
+  const [linkedinNote, setLinkedinNote] = useState("");
   if (loading) return <Loading label="Analyse des offres et de votre profil…" />;
   if (error) return <><PageTitle eyebrow="OPPORTUNITÉS" title="Offres recommandées" description="Des postes classés selon votre expérience, vos compétences et vos préférences." /><NoticeError message={error} action={<a className="button button-primary" href="#/profil">Compléter mon profil</a>} /></>;
   const options = ["Toutes", "Très bon match", "Télétravail"];
@@ -211,6 +470,16 @@ function OffersPage({ onNotice }) {
     catch (err) { onNotice(err.message); }
     finally { setBusyId(null); }
   }
+  async function collectLinkedin() {
+    setBusyId("linkedin");
+    try {
+      const result = await api("/api/offres/linkedin", { method: "POST", body: {} });
+      setLinkedinNote(result.note || "");
+      setRefresh((n) => n + 1);
+      onNotice(`Recherche LinkedIn (${result.mode}) : ${result.ajoutees || 0} nouvelle(s) offre(s), ${result.total_trouvees || 0} trouvée(s).`);
+    } catch (err) { onNotice(err.message); }
+    finally { setBusyId(null); }
+  }
   async function importOffer(event) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -223,8 +492,8 @@ function OffersPage({ onNotice }) {
     } catch (err) { onNotice(err.message); }
     finally { setImportBusy(false); }
   }
-  return <><PageTitle eyebrow="TROUVEZ VOTRE PROCHAINE OPPORTUNITÉ" title="Offres recommandées" description="Chaque score est expliqué : voyez ce qui correspond à votre profil et ce que vous pourrez renforcer." action={<Button disabled={busyId === "collect"} onClick={collect}><TrendingUp size={16} />Actualiser</Button>} />
-    <div className="live-source-note"><div><strong>Offres réelles actualisées</strong><span>Remotive et We Work Remotely · chaque annonce conserve son attribution.</span></div><div className="portal-search-links"><span>Recherche externe :</span><a href={linkedinSearch} target="_blank" rel="noreferrer">LinkedIn</a><a href={indeedSearch} target="_blank" rel="noreferrer">Indeed</a></div></div>
+  return <><PageTitle eyebrow="TROUVEZ VOTRE PROCHAINE OPPORTUNITÉ" title="Offres recommandées" description="Chaque score est expliqué : voyez ce qui correspond à votre profil et ce que vous pourrez renforcer." action={<div className="action-row"><Button disabled={busyId === "linkedin"} onClick={collectLinkedin}><Search size={16} />{busyId === "linkedin" ? "Recherche LinkedIn…" : "Offres LinkedIn / API"}</Button><Button disabled={busyId === "collect"} onClick={collect}><TrendingUp size={16} />Actualiser</Button></div>} />
+    <div className="live-source-note"><div><strong>Offres réelles actualisées</strong><span>Remotive, We Work Remotely & connecteur LinkedIn conforme CGU · chaque annonce conserve son attribution.</span>{linkedinNote && <div className="linkedin-note">{linkedinNote}</div>}</div><div className="portal-search-links"><span>Recherche externe :</span><a href={linkedinSearch} target="_blank" rel="noreferrer">LinkedIn</a><a href={indeedSearch} target="_blank" rel="noreferrer">Indeed</a></div></div>
     <details className="import-job"><summary><Plus size={16} />Ajouter une offre trouvée sur LinkedIn, Indeed ou un autre site</summary><form className="import-job-form" onSubmit={importOffer}><div className="import-job-grid"><Field label="Intitulé du poste"><input name="titre" required minLength="3" maxLength="180" placeholder="Ex. Développeur Python" /></Field><Field label="Entreprise"><input name="entreprise" maxLength="120" placeholder="Nom de l’entreprise" /></Field><Field label="Ville ou mode de travail"><input name="ville" maxLength="160" placeholder="Casablanca, hybride, télétravail…" /></Field><Field label="Lien de l’annonce"><input name="url" type="url" required placeholder="https://…" /></Field><Field label="Description et compétences demandées" className="import-description"><textarea name="description" maxLength="12000" rows="4" placeholder="Collez ici les principales missions et compétences demandées." /></Field></div><div className="import-job-footer"><span>Le lien est conservé. L’annonce n’est pas aspirée automatiquement.</span><Button type="submit" variant="primary" disabled={importBusy}>{importBusy ? "Ajout…" : "Ajouter à mes offres"}<ArrowRight size={15} /></Button></div></form></details>
     <div className="offer-controls"><label className="offer-search"><Search size={16} /><input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Poste, entreprise, ville ou compétence" /></label><label className="filter-select"><span>Source</span><select value={sourceFilter} onChange={(e) => setSourceFilter(e.target.value)}>{sourceOptions.map((source) => <option key={source}>{source}</option>)}</select><ChevronDown size={14} /></label><label className="filter-select"><span>Trier</span><select value={sortBy} onChange={(e) => setSortBy(e.target.value)}><option value="score">Meilleure correspondance</option><option value="recent">Plus récentes</option></select><ChevronDown size={14} /></label></div>
     <div className="offers-toolbar"><div className="filter-pills"><Filter size={15} />{options.map((option) => <button key={option} type="button" aria-pressed={filter === option} className={filter === option ? "filter-active" : ""} onClick={() => setFilter(option)}>{option}</button>)}</div><span className="result-count">{filtered.length} offre{filtered.length > 1 ? "s" : ""} · {data.formule.nom}</span></div>
@@ -233,98 +502,707 @@ function OffersPage({ onNotice }) {
   </>;
 }
 
-function ApplicationsPage() {
+function ApplicationsPage({ onNotice }) {
   const [refresh, setRefresh] = useState(0);
   const [status, setStatus] = useState("toutes");
+  const [checkingMail, setCheckingMail] = useState(false);
   const { data, error, loading } = useData("/api/candidatures", refresh);
   if (loading) return <Loading label="Chargement de vos candidatures…" />;
   if (error) return <NoticeError message={error} />;
   const items = data.items.filter((item) => status === "toutes" || item.statut === status);
-  return <><PageTitle eyebrow="VOTRE PARCOURS" title="Mes candidatures" description="Gardez une vue claire sur chaque opportunité, de la préparation au retour de l’entreprise." action={<a href="#/offres" className="button button-primary"><Plus size={16} />Nouvelle candidature</a>} />
+  async function checkMail() {
+    setCheckingMail(true);
+    try {
+      const res = await api("/api/candidatures/verifier-reponses", { method: "POST" });
+      setRefresh((n) => n + 1);
+      if (!res.imap_configure) {
+        onNotice && onNotice(res.message || "Boîte IMAP non configurée.");
+      } else {
+        onNotice && onNotice(`Agent e-mail : ${res.analyses || 0} réponse(s) analysée(s), ${res.mises_a_jour || 0} statut(s) mis à jour.`);
+      }
+    } catch (err) {
+      onNotice && onNotice(err.message);
+    } finally {
+      setCheckingMail(false);
+    }
+  }
+  return <><PageTitle eyebrow="VOTRE PARCOURS" title="Mes candidatures" description="Gardez une vue claire sur chaque opportunité, de la préparation au retour de l’entreprise." action={<div className="action-row"><Button disabled={checkingMail} onClick={checkMail}><RefreshCw size={15} />{checkingMail ? "Vérification…" : "Vérifier les réponses e-mail"}</Button><a href="#/offres" className="button button-primary"><Plus size={16} />Nouvelle candidature</a></div>} />
     {data.agent_arrete && <div className="stop-banner"><span className="stop-icon"><CheckCircle2 size={19} /></span><div><strong>Un entretien est confirmé</strong><p>Les nouvelles candidatures sont en pause. Consultez votre guide de préparation depuis le détail de la candidature.</p></div></div>}
     <div className="application-summary"><div><span>EN SUIVI</span><strong>{data.items.length}</strong></div><div><span>LETTRES</span><strong>{data.compteurs.lettres}</strong></div><div><span>ENVOYÉES</span><strong>{data.compteurs.envois}</strong></div><div><span>ENTRETIENS</span><strong>{data.items.filter((x) => x.statut === "entretien").length}</strong></div></div>
     <section className="panel applications-panel"><div className="panel-heading"><div><h2>Votre pipeline</h2><p>Un historique à jour pour avancer en confiance</p></div><label className="filter-select"><Filter size={15} /><select value={status} onChange={(e) => setStatus(e.target.value)}><option value="toutes">Tous les statuts</option>{STATUSES.map((x) => <option key={x} value={x}>{STATUS_NAMES[x]}</option>)}</select><ChevronDown size={14} /></label></div>{items.length ? <div className="table-scroll"><table className="data-table application-table"><thead><tr><th>Poste / entreprise</th><th>Match</th><th>État</th><th>Mis à jour</th><th /></tr></thead><tbody>{items.map((item) => <tr key={item.id}><td><a className="job-cell-link" href={`#/candidature/${item.id}`}><span className="company-avatar company-avatar-small">{(item.entreprise || "E").slice(0, 1).toUpperCase()}</span><span><strong>{item.titre}</strong><small>{item.entreprise} · {item.ville}</small></span></a></td><td><div className="table-score"><span className="tiny-bar"><i style={{ width: `${Math.round(item.score * 100)}%` }} /></span>{Math.round(item.score * 100)}%</div></td><td><Badge tone={STATUS_TONES[item.statut]} dot>{STATUS_NAMES[item.statut] || item.statut}</Badge></td><td>{dateShort(item.date_maj)}</td><td><a className="row-open" href={`#/candidature/${item.id}`}><ArrowRight size={16} /></a></td></tr>)}</tbody></table></div> : <EmptyState icon={BriefcaseBusiness} title={status === "toutes" ? "Pas encore de candidature" : "Aucun résultat pour ce statut"} text={status === "toutes" ? "Parcourez les offres adaptées à votre profil et enregistrez celles qui vous intéressent." : "Choisissez un autre statut pour voir vos candidatures."} action={status === "toutes" ? <a href="#/offres" className="button button-primary">Explorer les offres <ArrowRight size={15} /></a> : <Button onClick={() => setStatus("toutes")}>Voir tout</Button>} />}</section>
   </>;
 }
 
+
 function ApplicationDetail({ id, user, onNotice }) {
-  const { data, error, loading } = useData("/api/candidatures");
+  const [refresh, setRefresh] = useState(0);
+  const { data, error, loading } = useData("/api/candidatures", refresh);
   const [application, setApplication] = useState(null);
+  const [confirmSend, setConfirmSend] = useState(false);
+  const [companyEmail, setCompanyEmail] = useState("");
+  const [previewHtml, setPreviewHtml] = useState("");
   const [busy, setBusy] = useState("");
-  useEffect(() => { const found = data?.items.find((item) => String(item.id) === String(id)); if (found) setApplication(found); }, [data, id]);
+
+  useEffect(() => {
+    const found = data?.items.find(
+      (item) => String(item.id) === String(id)
+    );
+    if (found) setApplication(found);
+  }, [data, id]);
+
   if (loading) return <Loading />;
   if (error) return <NoticeError message={error} />;
-  if (!application) return <EmptyState icon={FileText} title="Candidature introuvable" text="Cette candidature n’est plus disponible." action={<a href="#/candidatures" className="button">Retour au suivi</a>} />;
+
+  if (!application) {
+    return (
+      <EmptyState
+        icon={FileText}
+        title="Candidature introuvable"
+        text="Cette candidature n’est plus disponible."
+        action={
+          <a href="#/candidatures" className="button">
+            Retour au suivi
+          </a>
+        }
+      />
+    );
+  }
+
   const c = application;
   const requiredSkills = c.explication?.competences_requises || [];
-  const matchedSkillKeys = new Set((c.explication?.competences_communes || []).map((skill) => skill.toLocaleLowerCase("fr")));
-  const missingSkills = c.explication?.competences_manquantes || [];
+  const matchedSkillKeys = new Set(
+    (c.explication?.competences_communes || []).map((skill) =>
+      skill.toLocaleLowerCase("fr")
+    )
+  );
+
   const progressStages = ["a_envoyer", "envoyee", "reponse", "entretien"];
   const currentStage = progressStages.indexOf(c.statut);
+
   async function run(name, action) {
     setBusy(name);
-    try { const result = await action(); if (result) setApplication((old) => ({ ...old, ...result })); return result; }
-    catch (err) { onNotice(err.message); }
-    finally { setBusy(""); }
+    try {
+      const result = await action();
+      if (result) {
+        setApplication((old) => ({ ...old, ...result }));
+      }
+      return result;
+    } catch (err) {
+      onNotice(err.message);
+    } finally {
+      setBusy("");
+    }
   }
-  async function updateStatus(event) {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    const result = await run("status", () => api(`/api/candidatures/${id}`, { method: "PATCH", body: Object.fromEntries(form.entries()) }));
-    if (!result) return;
-    const message = result.confirmation_email === "envoye" ? "Entretien confirmé : e-mail envoyé." : result.confirmation_email === "non_configure" && result.statut === "entretien" ? "Entretien confirmé. Configurez SMTP pour envoyer l’e-mail." : result.confirmation_email === "echec" ? "Entretien enregistré, mais l’e-mail n’a pas pu être envoyé." : "Votre candidature a été mise à jour.";
-    onNotice(message);
+
+  function confirmerEnvoi() {
+    setConfirmSend(false);
+    run("confirm-send", async () => {
+      const result = await api(`/api/candidatures/${id}/confirmer-envoi`, { method: "POST" });
+      onNotice(result.message);
+      return result;
+    });
   }
+
+  function postulerParEmail() {
+    run("apply-email", async () => {
+      const body = companyEmail.trim() ? { email_entreprise: companyEmail.trim() } : {};
+      const result = await api(`/api/candidatures/${id}/envoyer`, { method: "POST", body });
+      onNotice(result.message);
+      setRefresh((n) => n + 1);
+      return result;
+    });
+  }
+
+  async function verifierReponses() {
+    setBusy("check-mail");
+    try {
+      const res = await api("/api/candidatures/verifier-reponses", { method: "POST" });
+      setRefresh((n) => n + 1);
+      onNotice(res.imap_configure ? `Agent e-mail : ${res.analyses || 0} réponse(s) analysée(s), ${res.mises_a_jour || 0} mise(s) à jour.` : (res.message || "Boîte IMAP non configurée."));
+    } catch (err) {
+      onNotice(err.message);
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function openCvPreview() {
+    setBusy("cv-preview");
+    try {
+      const htmlDoc = await fetchHtml(`/api/candidatures/${id}/documents/cv-preview`);
+      setPreviewHtml(htmlDoc);
+    } catch (err) {
+      onNotice(err.message);
+    } finally {
+      setBusy("");
+    }
+  }
+
   async function makeDownload(type) {
     const isCv = type === "cv";
+    const isCvPdf = type === "cv-pdf";
     setBusy(type);
+
     try {
-      await download(`/api/candidatures/${id}/documents/${isCv ? "cv-adapte.docx" : "guide-entretien.pdf"}`, isCv ? "CV-adapte.docx" : "Guide-entretien.pdf");
-      onNotice(isCv ? "Votre CV adapté est prêt." : "Votre guide d’entretien est prêt.");
-    } catch (err) { onNotice(err.message); }
-    finally { setBusy(""); }
+      if (isCvPdf) {
+        await download(`/api/candidatures/${id}/documents/cv-adapte.pdf`, "CV-adapte.pdf");
+        onNotice("Votre CV adapté PDF est prêt.");
+      } else {
+        await download(
+          `/api/candidatures/${id}/documents/${
+            isCv ? "cv-adapte.docx" : "guide-entretien.pdf"
+          }`,
+          isCv ? "CV-adapte.docx" : "Guide-entretien.pdf"
+        );
+        onNotice(
+          isCv
+            ? "Votre CV adapté Word est prêt."
+            : "Votre guide d’entretien est prêt."
+        );
+      }
+    } catch (err) {
+      onNotice(err.message);
+    } finally {
+      setBusy("");
+    }
   }
-  return <><a className="back-link" href="#/candidatures"><ArrowLeft size={15} />Retour à mes candidatures</a><div className="detail-heading"><div><div className="eyebrow">DÉTAIL DE LA CANDIDATURE</div><h1>{c.titre}</h1><div className="detail-company"><Building2 size={16} />{c.entreprise}<span>·</span><MapPin size={15} />{c.ville}</div></div><div className="detail-score"><Score value={c.score} /></div></div>
-    <section className={`application-progress ${c.statut === "refus" ? "progress-refused" : ""}`} aria-label="Progression de la candidature">{progressStages.map((stage, index) => <div key={stage} className={`progress-step ${c.statut !== "refus" && index <= currentStage ? "progress-step-done" : ""}`}><span className="progress-dot">{c.statut !== "refus" && index < currentStage ? <Check size={12} /> : index + 1}</span><span>{STATUS_NAMES[stage]}</span></div>)}{c.statut === "refus" && <strong className="refusal-label">Candidature clôturée</strong>}</section>
-    <div className="detail-layout"><div className="detail-main"><section className="panel detail-panel"><div className="panel-heading"><div><h2>Votre lettre de motivation</h2><p>Relisez et ajustez le texte avant de l’utiliser.</p></div><Badge tone={c.lettre ? "green" : "amber"} dot>{c.lettre ? "Brouillon disponible" : "À rédiger"}</Badge></div><textarea className="letter-editor" value={c.lettre || ""} onChange={(event) => setApplication({ ...c, lettre: event.target.value })} placeholder="Générez une première version puis adaptez-la à votre voix…"/><div className="action-row"><Button disabled={busy === "generate-letter"} onClick={() => run("generate-letter", async () => { const result = await api(`/api/candidatures/${id}/lettre`, { method: "POST" }); setApplication((old) => ({ ...old, lettre: result.texte })); onNotice("Votre lettre a été préparée."); })}><Sparkles size={15} />{busy === "generate-letter" ? "Génération…" : "Générer une lettre"}</Button><Button variant="primary" disabled={busy === "save-letter"} onClick={() => run("save-letter", async () => { await api(`/api/candidatures/${id}`, { method: "PATCH", body: { lettre: c.lettre || "" } }); onNotice("Lettre enregistrée."); })}><Check size={15} />Enregistrer</Button>{c.url && <a className="button button-quiet" href={c.url} target="_blank" rel="noreferrer">Annonce <ArrowUpRight size={14} /></a>}</div></section>
-        <section className="panel document-panel"><div className="document-panel-icon"><FileCheck2 size={20} /></div><div className="document-panel-copy"><div className="eyebrow">VOS DOCUMENTS</div><h2>Prêts pour cette opportunité</h2><p>Un CV ciblé et un guide d’entretien construits à partir de votre profil.</p></div><div className="document-actions"><Button variant="primary" disabled={busy === "cv"} onClick={() => makeDownload("cv")}><ArrowDownToLine size={15} />CV adapté · Word</Button><Button disabled={busy === "guide"} onClick={() => makeDownload("guide")}><ArrowDownToLine size={15} />Guide · PDF</Button></div></section>
-        <section className="panel detail-panel"><div className="panel-heading"><div><h2>Compétences demandées dans l’annonce</h2><p>{requiredSkills.length} compétence{requiredSkills.length === 1 ? "" : "s"} détectée{requiredSkills.length === 1 ? "" : "s"} · {matchedSkillKeys.size} retrouvée{matchedSkillKeys.size === 1 ? "" : "s"} dans votre profil et votre CV</p></div><span className="match-score-text">{Math.round((c.score || 0) * 100)}%</span></div>{requiredSkills.length ? <div className="skill-list skill-list-all" aria-label="Liste complète des compétences requises">{requiredSkills.map((skill) => { const matched = matchedSkillKeys.has(skill.toLocaleLowerCase("fr")); return <span className={`skill-chip ${matched ? "skill-good" : "skill-missing"}`} key={skill} title={matched ? "Présente dans votre profil ou votre CV" : "Non détectée dans votre profil ou votre CV"}>{matched ? <Check size={12} /> : <X size={12} />}{skill}</span>; })}</div> : <p className="no-skills-message">Aucune compétence explicite détectée dans le texte de cette annonce.</p>}<div className="reason-list">{(c.explication?.raisons || []).map((reason, index) => <div className="reason-item" key={index}><span><Check size={14} /></span>{reason}</div>)}</div></section></div>
-      <aside className="detail-aside"><section className="panel status-panel"><div className="panel-heading"><div><h2>Suivi du processus</h2><p>Actualisez l’état de votre candidature.</p></div><Settings2 size={17} /></div><form className="form-stack" onSubmit={updateStatus}><Field label="Statut"><select name="statut" value={c.statut} onChange={(e) => setApplication({ ...c, statut: e.target.value })}>{STATUSES.map((status) => <option key={status} value={status}>{STATUS_NAMES[status]}</option>)}</select></Field><div className="form-divider"><CalendarDays size={15} />INFORMATIONS D’ENTRETIEN</div><Field label="Date et heure"><input name="entretien_date" type="datetime-local" value={c.entretien_date || ""} onChange={(e) => setApplication({ ...c, entretien_date: e.target.value })} /></Field><Field label="Lieu ou lien"><input name="entretien_lieu" value={c.entretien_lieu || ""} onChange={(e) => setApplication({ ...c, entretien_lieu: e.target.value })} placeholder="Adresse ou visioconférence" /></Field><Field label="Notes et consignes"><textarea name="entretien_notes" className="notes-input" value={c.entretien_notes || ""} onChange={(e) => setApplication({ ...c, entretien_notes: e.target.value })} placeholder="Personnes à rencontrer, documents à apporter…" /></Field><Button variant="primary" type="submit" disabled={busy === "status"} className="button-wide">{busy === "status" ? "Enregistrement…" : "Enregistrer le suivi"}<ArrowRight size={15} /></Button></form>{c.entretien_email_envoye ? <div className="email-sent"><CheckCircle2 size={15} />E-mail de confirmation envoyé</div> : <div className="aside-footnote"><ShieldCheck size={14} />La confirmation par e-mail sera envoyée si SMTP est configuré.</div>}</section>
-        <section className="panel prep-panel"><span className="prep-icon"><MessageSquareText size={17} /></span><h3>Préparer votre échange</h3><p>Le guide PDF propose des questions et des pistes de réponse basées sur votre profil.</p><Button className="button-wide" onClick={() => makeDownload("guide")}><ArrowDownToLine size={15} />Télécharger le guide</Button></section></aside></div>
-  </>;
+
+  return (
+    <>
+        {confirmSend && (
+        <div className="toast toast-confirm" role="alertdialog">
+          <CircleHelp size={17} />
+          <span>Avez-vous bien envoyé votre candidature à cette entreprise ?</span>
+          <span className="toast-confirm-actions">
+            <button type="button" className="toast-yes" onClick={confirmerEnvoi}>Oui</button>
+            <button type="button" className="toast-no" onClick={() => setConfirmSend(false)}>Non</button>
+          </span>
+        </div>
+      )}
+      <a className="back-link" href="#/candidatures">
+        <ArrowLeft size={15} />
+        Retour à mes candidatures
+      </a>
+
+      <div className="detail-heading">
+        <div>
+          <div className="eyebrow">DÉTAIL DE LA CANDIDATURE</div>
+          <h1>{c.titre}</h1>
+          <div className="detail-company">
+            <Building2 size={16} />
+            {c.entreprise}
+            <span>·</span>
+            <MapPin size={15} />
+            {c.ville}
+          </div>
+        </div>
+        <div className="detail-score">
+          <Score value={c.score} />
+        </div>
+      </div>
+
+      <section
+        className={`application-progress ${
+          c.statut === "refus" ? "progress-refused" : ""
+        }`}
+        aria-label="Progression de la candidature"
+      >
+        {progressStages.map((stage, index) => (
+          <div
+            key={stage}
+            className={`progress-step ${
+              c.statut !== "refus" && index <= currentStage
+                ? "progress-step-done"
+                : ""
+            }`}
+          >
+            <span className="progress-dot">
+              {c.statut !== "refus" && index < currentStage ? (
+                <Check size={12} />
+              ) : (
+                index + 1
+              )}
+            </span>
+            <span>{STATUS_NAMES[stage]}</span>
+          </div>
+        ))}
+
+        {c.statut === "refus" && (
+          <strong className="refusal-label">
+            Candidature clôturée
+          </strong>
+        )}
+      </section>
+
+      <div className="detail-layout">
+        <div className="detail-main">
+          <section className="panel detail-panel">
+            <div className="panel-heading">
+              <div>
+                <h2>Votre lettre de motivation</h2>
+                <p>
+                  Relisez et ajustez le texte avant de l’utiliser.
+                </p>
+              </div>
+              <Badge tone={c.lettre ? "green" : "amber"} dot>
+                {c.lettre ? "Brouillon disponible" : "À rédiger"}
+              </Badge>
+            </div>
+
+            <textarea
+              className="letter-editor"
+              value={c.lettre || ""}
+              onChange={(event) =>
+                setApplication({ ...c, lettre: event.target.value })
+              }
+              placeholder="Générez une première version puis adaptez-la à votre voix…"
+            />
+
+            <div className="action-row">
+              <Button
+                disabled={busy === "generate-letter"}
+                onClick={() =>
+                  run("generate-letter", async () => {
+                    const result = await api(
+                      `/api/candidatures/${id}/lettre`,
+                      { method: "POST" }
+                    );
+                    setApplication((old) => ({
+                      ...old,
+                      lettre: result.texte,
+                    }));
+                    onNotice("Votre lettre a été préparée.");
+                  })
+                }
+              >
+                <Sparkles size={15} />
+                {busy === "generate-letter"
+                  ? "Génération…"
+                  : "Générer une lettre"}
+              </Button>
+
+              <Button
+                variant="secondary"
+                disabled={busy === "save-letter"}
+                onClick={() =>
+                  run("save-letter", async () => {
+                    await api(`/api/candidatures/${id}`, {
+                      method: "PATCH",
+                      body: { lettre: c.lettre || "" },
+                    });
+                    onNotice("Lettre enregistrée.");
+                  })
+                }
+              >
+                <Check size={15} />
+                {busy === "save-letter" ? "Enregistrement…" : "Enregistrer"}
+              </Button>
+
+              {c.statut === "a_envoyer" && (
+                <>
+                  <Button
+                    variant="primary"
+                    disabled={busy === "apply-email" || !c.lettre?.trim()}
+                    onClick={postulerParEmail}
+                  >
+                    <Send size={15} />
+                    {busy === "apply-email" ? "Envoi…" : "Postuler (e-mail)"}
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    disabled={busy === "confirm-send"}
+                    onClick={() => setConfirmSend(true)}
+                  >
+                    <Check size={15} />
+                    {busy === "confirm-send"
+                      ? "Confirmation…"
+                      : "Marquer comme envoyée"}
+                  </Button>
+                </>
+              )}
+            </div>
+            {c.statut === "a_envoyer" && (
+              <div className="company-email-row">
+                <input
+                  type="email"
+                  value={companyEmail}
+                  onChange={(e) => setCompanyEmail(e.target.value)}
+                  placeholder="E-mail entreprise simulée (facultatif si configuré dans .env)"
+                />
+              </div>
+            )}
+            {c.email_envoi_statut && (
+              <div className={`email-send-badge email-send-${c.email_envoi_statut}`}>
+                <Mail size={14} />
+                <span>
+                  Envoi e-mail :{" "}
+                  <strong>
+                    {c.email_envoi_statut === "envoye"
+                      ? "Envoyé"
+                      : c.email_envoi_statut === "echoue"
+                        ? "Échoué"
+                        : "SMTP non configuré"}
+                  </strong>
+                  {c.email_envoi_date ? ` · ${dateShort(c.email_envoi_date)}` : ""}
+                  {c.email_envoi_erreur ? ` (${c.email_envoi_erreur})` : ""}
+                </span>
+              </div>
+            )}
+          </section>
+
+          <section className="panel document-panel">
+            <div className="document-panel-icon">
+              <FileCheck2 size={20} />
+            </div>
+            <div className="document-panel-copy">
+              <div className="eyebrow">VOS DOCUMENTS</div>
+              <h2>Prêts pour cette opportunité</h2>
+              <p>
+                Un CV ciblé (PDF ou Word) et un guide d’entretien construits à partir de
+                votre profil.
+              </p>
+            </div>
+            <div className="document-actions">
+              <Button
+                disabled={busy === "cv-preview"}
+                onClick={openCvPreview}
+              >
+                <Eye size={15} />
+                {busy === "cv-preview" ? "Aperçu…" : "Prévisualiser CV"}
+              </Button>
+              <Button
+                variant="primary"
+                disabled={busy === "cv-pdf"}
+                onClick={() => makeDownload("cv-pdf")}
+              >
+                <ArrowDownToLine size={15} />
+                CV adapté · PDF
+              </Button>
+              <Button
+                disabled={busy === "cv"}
+                onClick={() => makeDownload("cv")}
+              >
+                <ArrowDownToLine size={15} />
+                CV adapté · Word
+              </Button>
+              <Button
+                disabled={busy === "guide"}
+                onClick={() => makeDownload("guide")}
+              >
+                <ArrowDownToLine size={15} />
+                Guide · PDF
+              </Button>
+            </div>
+          </section>
+          <CvPreviewModal
+            html={previewHtml}
+            title={`CV adapté — ${c.titre}`}
+            onDownload={() => makeDownload("cv-pdf")}
+            onClose={() => setPreviewHtml("")}
+          />
+
+          <section className="panel detail-panel">
+            <div className="panel-heading">
+              <div>
+                <h2>Compétences demandées dans l’annonce</h2>
+                <p>
+                  {requiredSkills.length} compétence
+                  {requiredSkills.length === 1 ? "" : "s"} détectée
+                  {requiredSkills.length === 1 ? "" : "s"} ·{" "}
+                  {matchedSkillKeys.size} retrouvée
+                  {matchedSkillKeys.size === 1 ? "" : "s"} dans votre profil
+                  et votre CV
+                </p>
+              </div>
+              <span className="match-score-text">
+                {Math.round((c.score || 0) * 100)}%
+              </span>
+            </div>
+
+            {requiredSkills.length ? (
+              <div
+                className="skill-list skill-list-all"
+                aria-label="Liste complète des compétences requises"
+              >
+                {requiredSkills.map((skill) => {
+                  const matched = matchedSkillKeys.has(
+                    skill.toLocaleLowerCase("fr")
+                  );
+
+                  return (
+                    <span
+                      className={`skill-chip ${
+                        matched ? "skill-good" : "skill-missing"
+                      }`}
+                      key={skill}
+                      title={
+                        matched
+                          ? "Présente dans votre profil ou votre CV"
+                          : "Non détectée dans votre profil ou votre CV"
+                      }
+                    >
+                      {matched ? (
+                        <Check size={12} />
+                      ) : (
+                        <X size={12} />
+                      )}
+                      {skill}
+                    </span>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="no-skills-message">
+                Aucune compétence explicite détectée dans le texte de cette
+                annonce.
+              </p>
+            )}
+
+            <div className="reason-list">
+              {(c.explication?.raisons || []).map((reason, index) => (
+                <div className="reason-item" key={index}>
+                  <span>
+                    <Check size={14} />
+                  </span>
+                  {reason}
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
+
+        <aside className="detail-aside">
+          <section className="panel status-panel">
+            <div className="panel-heading">
+              <div>
+                <h2>Suivi du processus</h2>
+                <p>Consultez l’état de votre candidature.</p>
+              </div>
+              <ShieldCheck size={17} />
+            </div>
+
+            <div className="application-status-display">
+              <span className="field-label">Statut actuel</span>
+              <Badge tone={STATUS_TONES[c.statut] || "slate"} dot>
+                {STATUS_NAMES[c.statut] || c.statut}
+              </Badge>
+            </div>
+
+<div className="interview-info">
+  <div className="form-divider">
+    <CalendarDays size={15} />
+    INFORMATIONS D’ENTRETIEN
+  </div>
+
+  <div className="interview-info-item">
+    <span className="field-label">Date et heure</span>
+    <div className="interview-value">
+      {c.entretien_date
+        ? `${dateShort(c.entretien_date)} · ${timeShort(c.entretien_date)}`
+        : "\u00A0"}
+    </div>
+  </div>
+
+  <div className="interview-info-item">
+    <span className="field-label">Lieu ou lien</span>
+    <div className="interview-value">
+      {c.entretien_lieu || "\u00A0"}
+    </div>
+  </div>
+
+  <div className="interview-info-item">
+    <span className="field-label">Notes et consignes</span>
+    <div className="interview-value">
+      {c.entretien_notes || "\u00A0"}
+    </div>
+  </div>
+</div>
+
+            {c.entretien_email_envoye && (
+              <div className="email-sent">
+                <CheckCircle2 size={15} />
+                E-mail de confirmation envoyé
+              </div>
+            )}
+
+            {!c.entretien_email_envoye && (
+              <div className="aside-footnote">
+                <ShieldCheck size={14} />
+                Le statut et les informations d’entretien sont mis à jour par l’entreprise ou l’agent de suivi.
+              </div>
+            )}
+            <div className="agent-mail-box">
+              <div className="form-divider">
+                <Mail size={15} />
+                AGENT DE SUIVI E-MAIL
+              </div>
+              <Button
+                className="button-wide"
+                disabled={busy === "check-mail"}
+                onClick={verifierReponses}
+              >
+                <RefreshCw size={15} />
+                {busy === "check-mail" ? "Analyse en cours…" : "Vérifier les réponses e-mail"}
+              </Button>
+              {(c.reponses_email || []).length > 0 ? (
+                <div className="email-reply-list">
+                  {c.reponses_email.slice(0, 5).map((rep) => (
+                    <div className="email-reply-item" key={rep.id}>
+                      <div className="email-reply-top">
+                        <Badge tone={rep.classification === "acceptation" ? "green" : rep.classification === "refus" ? "rose" : "amber"} dot>
+                          {rep.classification}
+                        </Badge>
+                        <small>{dateShort(rep.traite_le)}</small>
+                      </div>
+                      <strong>{rep.sujet || "Réponse e-mail"}</strong>
+                      <p>{rep.raison}</p>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="aside-empty-note">Aucune réponse e-mail analysée pour le moment.</p>
+              )}
+            </div>
+          </section>
+
+          <section className="panel prep-panel">
+            <span className="prep-icon">
+              <MessageSquareText size={17} />
+            </span>
+            <h3>Préparer votre échange</h3>
+            <p>
+              Le guide PDF propose des questions et des pistes de réponse
+              basées sur votre profil.
+            </p>
+            <Button
+              className="button-wide"
+              onClick={() => makeDownload("guide")}
+            >
+              <ArrowDownToLine size={15} />
+              Télécharger le guide
+            </Button>
+          </section>
+        </aside>
+      </div>
+    </>
+  );
 }
+
 
 function ProfilePage({ onNotice }) {
   const [refresh, setRefresh] = useState(0);
   const { data, error, loading } = useData("/api/auth/me", refresh);
   const [busy, setBusy] = useState(false);
   const [cvBusy, setCvBusy] = useState(false);
+  const [previewBusy, setPreviewBusy] = useState(false);
+  const [previewHtml, setPreviewHtml] = useState("");
+  const [draft, setDraft] = useState(null);
+  const [parseSource, setParseSource] = useState("");
   const [errorText, setErrorText] = useState("");
+  const [offersState, setOffersState] = useState([]);
+
+  useEffect(() => {
+    api("/api/offres/recommandees").then((res) => setOffersState(res.offres || [])).catch(() => {});
+  }, [refresh]);
+  const [selectedOfferId, setSelectedOfferId] = useState("");
+
   if (loading) return <Loading label="Chargement de votre profil…" />;
   if (error) return <NoticeError message={error} />;
-  const profile = data.profil || {};
+  const saved = data.profil || {};
+  const profile = draft || saved;
+  const formKey = `${refresh}-${parseSource}-${draft ? "draft" : "saved"}`;
+
   async function save(event) {
     event.preventDefault(); setBusy(true); setErrorText("");
     const form = new FormData(event.currentTarget);
     const lines = (key) => String(form.get(key) || "").split("\n").map((line) => line.trim()).filter(Boolean);
-    const body = { pref_poste: form.get("pref_poste"), pref_ville: form.get("pref_ville"), pref_contrat: form.get("pref_contrat"), competences: lines("competences"), experiences: lines("experiences"), formation: lines("formation"), langues: lines("langues") };
-    try { await api("/api/profil", { method: "PUT", body }); onNotice("Votre profil a été enregistré."); setRefresh((current) => current + 1); }
-    catch (err) { setErrorText(err.message); }
+    const body = {
+      infos_personnelles: {
+        nom: String(form.get("info_nom") || "").trim(),
+        email: String(form.get("info_email") || "").trim(),
+        telephone: String(form.get("info_telephone") || "").trim(),
+        ville: String(form.get("info_ville") || "").trim(),
+        linkedin: String(form.get("info_linkedin") || "").trim(),
+        github: String(form.get("info_github") || "").trim(),
+      },
+      resume: String(form.get("resume") || "").trim(),
+      pref_poste: form.get("pref_poste"),
+      pref_ville: form.get("pref_ville"),
+      pref_contrat: form.get("pref_contrat"),
+      competences: lines("competences"),
+      competences_comportementales: lines("competences_comportementales"),
+      experiences: lines("experiences"),
+      formation: lines("formation"),
+      certifications: lines("certifications"),
+      langues: lines("langues"),
+      projets: lines("projets"),
+      ...(draft ? { cv_texte: draft.cv_texte || "", cv_filename: draft.cv_filename || "" } : {}),
+    };
+    try {
+      await api("/api/profil", { method: "PUT", body });
+      setDraft(null);
+      setParseSource("");
+      onNotice("Votre profil a été enregistré.");
+      setRefresh((current) => current + 1);
+    } catch (err) { setErrorText(err.message); }
     finally { setBusy(false); }
   }
+
   async function upload(event) {
     event.preventDefault(); const file = event.currentTarget.file.files[0]; if (!file) return;
     setCvBusy(true); setErrorText(""); const form = new FormData(); form.append("file", file);
-    try { await api("/api/profil/cv", { method: "POST", body: form }); onNotice("CV importé et profil mis à jour."); setRefresh((current) => current + 1); }
-    catch (err) { setErrorText(err.message); }
+    try {
+      const res = await api("/api/profil/cv/analyser", { method: "POST", body: form });
+      const ext = res.extraction || {};
+      setDraft({
+        ...saved,
+        infos_personnelles: ext.infos_personnelles || {},
+        resume: ext.resume || "",
+        competences: ext.competences || [],
+        competences_comportementales: ext.competences_comportementales || [],
+        experiences: ext.experiences || [],
+        formation: ext.formations || ext.formation || [],
+        certifications: ext.certifications || [],
+        langues: ext.langues || [],
+        projets: ext.projets || [],
+        cv_texte: ext.cv_texte || "",
+        cv_filename: res.cv_filename || file.name,
+      });
+      setParseSource(res.parse_source || "heuristique");
+      onNotice(`CV analysé (${res.parse_source || "heuristique"}). Vérifiez les champs ci-dessous puis cliquez sur « Enregistrer mon profil ».`);
+    } catch (err) { setErrorText(err.message); }
     finally { setCvBusy(false); }
   }
+
+  async function openProfileCvPreview() {
+    setPreviewBusy(true);
+    try {
+      const qs = selectedOfferId ? `?offre_id=${encodeURIComponent(selectedOfferId)}` : "";
+      const htmlDoc = await fetchHtml(`/api/profil/cv/preview${qs}`);
+      setPreviewHtml(htmlDoc);
+    } catch (err) { setErrorText(err.message); }
+    finally { setPreviewBusy(false); }
+  }
+
+  async function downloadProfileCvPdf() {
+    setPreviewBusy(true);
+    try {
+      const qs = selectedOfferId ? `?offre_id=${encodeURIComponent(selectedOfferId)}` : "";
+      await download(`/api/profil/cv/pdf${qs}`, "CV-Entretien-Garanti.pdf");
+      onNotice("Votre CV PDF a été téléchargé.");
+    } catch (err) { setErrorText(err.message); }
+    finally { setPreviewBusy(false); }
+  }
+
   async function erase() {
     if (!window.confirm("Supprimer définitivement votre compte et vos données ?")) return;
     try { await api("/api/auth/compte", { method: "DELETE" }); localStorage.removeItem(TOKEN_KEY); location.hash = "#/"; }
     catch (err) { setErrorText(err.message); }
   }
-  return <><PageTitle eyebrow="VOTRE PRÉSENTATION PROFESSIONNELLE" title="Profil & CV" description="Un profil précis permet de trouver des offres plus pertinentes et d’améliorer vos documents." /><div className="profile-layout"><div className="profile-main"><section className="panel profile-panel"><div className="panel-heading"><div><h2>Vos préférences de recherche</h2><p>Les critères utilisés pour classer les offres.</p></div><Target size={18} /></div><form id="profile-form" className="form-stack" onSubmit={save}><div className="field-grid"><Field label="Poste recherché"><input name="pref_poste" defaultValue={profile.pref_poste || ""} placeholder="Ex. développeuse web" /></Field><Field label="Ville ou région"><input name="pref_ville" defaultValue={profile.pref_ville || ""} placeholder="Ex. Casablanca" /></Field><Field label="Type de contrat"><select name="pref_contrat" defaultValue={profile.pref_contrat || ""}><option value="">Tous les contrats</option><option>CDI</option><option>CDD</option><option>Stage</option><option>Alternance</option><option>Freelance</option></select></Field></div><div className="form-divider"><UserRound size={15} />VOTRE PARCOURS</div><div className="field-grid"><Field label="Compétences" hint="Une compétence par ligne"><textarea name="competences" defaultValue={(profile.competences || []).join("\n")} placeholder={"Gestion de projet\nExcel\nCommunication"} /></Field><Field label="Expériences" hint="Postes, entreprises ou réalisations"><textarea name="experiences" defaultValue={(profile.experiences || []).join("\n")} placeholder="Décrivez vos expériences principales" /></Field><Field label="Formation"><textarea name="formation" defaultValue={(profile.formation || []).join("\n")} placeholder="Diplômes et formations" /></Field><Field label="Langues"><textarea name="langues" defaultValue={(profile.langues || []).join("\n")} placeholder="Français, arabe…" /></Field></div>{errorText && <div className="notice notice-error">{errorText}</div>}<div className="form-actions"><Button variant="primary" type="submit" disabled={busy}>{busy ? "Enregistrement…" : "Enregistrer mon profil"}<Check size={15} /></Button></div></form></section><section className="panel profile-panel"><div className="panel-heading"><div><h2>Importer un CV</h2><p>Le PDF ou Word sert à préremplir les éléments de votre parcours.</p></div><FileText size={18} /></div><form className="upload-zone" onSubmit={upload}><input name="file" type="file" accept=".pdf,.docx" required /><div><strong>{profile.cv_filename || "Choisir votre CV"}</strong><small>PDF ou DOCX · 8 Mo maximum</small></div><Button variant="primary" type="submit" disabled={cvBusy}>{cvBusy ? "Lecture…" : "Importer le CV"}<ArrowUpRight size={15} /></Button></form></section></div><aside className="profile-aside"><section className="panel profile-strength"><span className="profile-strength-icon"><ShieldCheck size={20} /></span><div className="eyebrow">VOTRE PROFIL</div><h3>La précision fait la différence.</h3><p>Ajoutez vos compétences et vos expériences pour obtenir un matching plus utile.</p><div className="strength-bar"><i style={{ width: `${profile.cv_filename ? 85 : Math.min(70, 20 + (profile.competences || []).length * 8)}%` }} /></div><small>{profile.cv_filename ? "Profil enrichi avec votre CV" : `${(profile.competences || []).length} compétence(s) renseignée(s)`}</small></section><section className="panel privacy-panel"><ShieldCheck size={17} /><h3>Vos données vous appartiennent</h3><p>Vous pouvez demander leur suppression à tout moment.</p><button className="text-danger" onClick={erase}>Supprimer mon compte</button></section></aside></div></>;
+  const asList = (v) => (Array.isArray(v) ? v : []);
+  const asObj = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : {});
+  const infos = asObj(profile.infos_personnelles);
+  return <><PageTitle eyebrow="VOTRE PRÉSENTATION PROFESSIONNELLE" title="Profil & CV" description="Importez votre CV (analyse LLM/heuristique), vérifiez les données extraites et générez votre CV au format PDF." /><div className="profile-layout"><div className="profile-main"><section className="panel profile-panel"><div className="panel-heading"><div><h2>Importer et analyser un CV</h2><p>Les informations extraites apparaissent dans le formulaire pour validation avant sauvegarde.</p></div><FileText size={18} /></div><form className="upload-zone" onSubmit={upload}><input name="file" type="file" accept=".pdf,.docx" required /><div><strong>{profile.cv_filename || "Choisir votre CV"}</strong><small>PDF ou DOCX · 8 Mo maximum</small></div><Button variant="primary" type="submit" disabled={cvBusy}>{cvBusy ? "Analyse…" : "Analyser le CV"}<ArrowUpRight size={15} /></Button></form>{draft && <div className="notice notice-info"><span><strong>Extraction prête ({parseSource === "llm" ? "LLM" : "Heuristique"}) :</strong> relisez et modifiez les champs ci-dessous puis cliquez sur « Enregistrer mon profil ».</span></div>}</section><section className="panel profile-panel"><div className="panel-heading"><div><h2>Vos informations et préférences</h2><p>Données utilisées pour le matching, les lettres et la génération du CV PDF.</p></div><Target size={18} /></div><form id="profile-form" key={formKey} className="form-stack" onSubmit={save}><div className="field-grid"><Field label="Poste recherché"><input name="pref_poste" defaultValue={profile.pref_poste || ""} placeholder="Ex. développeuse web" /></Field><Field label="Ville ou région"><input name="pref_ville" defaultValue={profile.pref_ville || ""} placeholder="Ex. Casablanca" /></Field><Field label="Type de contrat"><select name="pref_contrat" defaultValue={profile.pref_contrat || ""}><option value="">Tous les contrats</option><option>CDI</option><option>CDD</option><option>Stage</option><option>Alternance</option><option>Freelance</option></select></Field></div><div className="form-divider"><UserRound size={15} />COORDONNÉES & RÉSUMÉ</div><div className="field-grid"><Field label="Nom complet"><input name="info_nom" defaultValue={infos.nom || data.user?.nom || ""} placeholder="Votre nom" /></Field><Field label="E-mail de contact"><input name="info_email" defaultValue={infos.email || data.user?.email || ""} placeholder="vous@exemple.com" /></Field><Field label="Téléphone"><input name="info_telephone" defaultValue={infos.telephone || ""} placeholder="+212 6…" /></Field><Field label="Ville"><input name="info_ville" defaultValue={infos.ville || profile.pref_ville || ""} placeholder="Casablanca" /></Field><Field label="LinkedIn"><input name="info_linkedin" defaultValue={infos.linkedin || ""} placeholder="https://linkedin.com/in/…" /></Field><Field label="GitHub / Portfolio"><input name="info_github" defaultValue={infos.github || ""} placeholder="https://github.com/…" /></Field></div><Field label="Résumé professionnel"><textarea name="resume" rows="3" defaultValue={profile.resume || ""} placeholder="Quelques lignes résumant votre profil et vos objectifs…" /></Field><div className="form-divider"><Sparkles size={15} />COMPÉTENCES & PARCOURS</div><div className="field-grid"><Field label="Compétences techniques" hint="Une par ligne"><textarea name="competences" defaultValue={asList(profile.competences).join("\n")} placeholder={"Python\nFastAPI\nSQL"} /></Field><Field label="Compétences comportementales" hint="Une par ligne"><textarea name="competences_comportementales" defaultValue={asList(profile.competences_comportementales).join("\n")} placeholder={"Communication\nTravail d'équipe"} /></Field><Field label="Expériences professionnelles" hint="Une par ligne"><textarea name="experiences" defaultValue={asList(profile.experiences).join("\n")} placeholder="Décrivez vos expériences principales" /></Field><Field label="Formations & diplômes" hint="Une par ligne"><textarea name="formation" defaultValue={asList(profile.formation).join("\n")} placeholder="Diplômes et formations" /></Field><Field label="Projets réalisés" hint="Un par ligne"><textarea name="projets" defaultValue={asList(profile.projets).join("\n")} placeholder="Nom du projet et technologies utilisées" /></Field><Field label="Certifications" hint="Une par ligne"><textarea name="certifications" defaultValue={asList(profile.certifications).join("\n")} placeholder="Certifications obtenues" /></Field><Field label="Langues" hint="Une par ligne"><textarea name="langues" defaultValue={asList(profile.langues).join("\n")} placeholder="Français, Arabe, Anglais" /></Field></div>{errorText && <div className="notice notice-error">{errorText}</div>}<div className="form-actions"><Button variant="primary" type="submit" disabled={busy}>{busy ? "Enregistrement…" : draft ? "Valider et enregistrer mon profil" : "Enregistrer mon profil"}<Check size={15} /></Button>{draft && <Button type="button" onClick={() => { setDraft(null); setParseSource(""); }}>Annuler l'extraction</Button>}</div></form></section><section className="panel profile-panel"><div className="panel-heading"><div><h2>Générer mon CV (Template PDF)</h2><p>Prévisualisez et téléchargez un CV professionnel à partir de votre profil enregistré, avec adaptation optionnelle à une offre.</p></div><FileCheck2 size={18} /></div><div className="cv-generator-controls"><Field label="Adapter à une offre (facultatif)"><select value={selectedOfferId} onChange={(e) => setSelectedOfferId(e.target.value)}><option value="">CV général du profil</option>{offersState.map((o) => <option key={o.id} value={o.id}>{o.titre} — {o.entreprise}</option>)}</select></Field><div className="action-row"><Button disabled={previewBusy} onClick={openProfileCvPreview}><Eye size={15} />{previewBusy ? "Chargement…" : "Prévisualiser le CV"}</Button><Button variant="primary" disabled={previewBusy} onClick={downloadProfileCvPdf}><ArrowDownToLine size={15} />Télécharger en PDF</Button></div></div></section></div><aside className="profile-aside"><section className="panel profile-strength"><span className="profile-strength-icon"><ShieldCheck size={20} /></span><div className="eyebrow">VOTRE PROFIL</div><h3>La précision fait la différence.</h3><p>Ajoutez vos compétences et vos expériences pour obtenir un matching plus utile.</p><div className="strength-bar"><i style={{ width: `${profile.cv_filename ? 85 : Math.min(70, 20 + asList(profile.competences).length * 8)}%` }} /></div><small>{profile.cv_filename ? "Profil enrichi avec votre CV" : `${asList(profile.competences).length} compétence(s) renseignée(s)`}</small></section><section className="panel privacy-panel"><ShieldCheck size={17} /><h3>Vos données vous appartiennent</h3><p>Vous pouvez demander leur suppression à tout moment.</p><button className="text-danger" onClick={erase}>Supprimer mon compte</button></section></aside></div><CvPreviewModal html={previewHtml} title="Prévisualisation de votre CV" onDownload={downloadProfileCvPdf} onClose={() => setPreviewHtml("")} /></>;
 }
 
 function PlansPage({ onNotice }) {
@@ -371,7 +1249,7 @@ export default function App() {
   let page;
   if (route === "/dashboard" || route === "/") page = <Dashboard onNotice={setNotice}/>;
   else if (route === "/offres") page = <OffersPage onNotice={setNotice}/>;
-  else if (route === "/candidatures") page = <ApplicationsPage/>;
+  else if (route === "/candidatures") page = <ApplicationsPage onNotice={setNotice}/>;
   else if (route.startsWith("/candidature/")) page = <ApplicationDetail id={route.split("/")[2]} user={user} onNotice={setNotice}/>;
   else if (route === "/profil") page = <ProfilePage onNotice={setNotice}/>;
   else if (route === "/formules") page = <PlansPage onNotice={setNotice}/>;
